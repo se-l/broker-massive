@@ -1,0 +1,20 @@
+massive_api_key: ""
+massive_feed: RealTime
+
+test:
+  stock_symbol: TSLA
+  option_symbol: "Q.O:ORCL270617P00210000"
+
+rabbitmq:
+  host: localhost:5672
+  virtual_host: dev
+  user: rabbit
+  pass: CoolUser
+
+broker:
+  subscription_queue: massive.subscriptions
+  publish_exchange: massive.marketdata
+  publish_workers: 8
+  stock_shards: 8
+  option_shards: 8
+  max_sockets: 1
