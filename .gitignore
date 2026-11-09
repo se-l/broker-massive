@@ -29,5 +29,5 @@ go.work.sum
 config.local.yaml
 
 # Editor/IDE
-# .idea/
+.idea/
 # .vscode/

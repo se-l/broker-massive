@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package massive.v1;
+
+option go_package = "example/rpc/gen/massive/v1;massivev1";
+
+import "massive/v1/source.proto";
+
+// MassiveData is the REST data plane. Every method streams Arrow IPC batches:
+// each Batch.arrow_ipc is a complete IPC stream (schema + one record batch),
+// so a client can decode every message independently.
+service MassiveData {
+  rpc Fetch (FetchRequest) returns (stream Batch);
+  rpc Chain (ChainRequest) returns (stream Batch);
+  // Lean option-chain snapshot: exactly the columns a chain consumer needs,
+  // one row per contract, one Batch for the whole chain.
+  rpc ChainSnapshot (ChainSnapshotRequest) returns (stream Batch);
+  rpc Contracts (ContractsRequest) returns (stream Batch);
+}
+
+message ChainSnapshotRequest {
+  string underlying = 1;
+  string schema_version = 2;
+}
+
+message FetchRequest {
+  // "option_quote" | "option_trade" | "equity_quote" | "equity_trade"
+  string dataset = 1;
+  repeated string symbols = 2;
+  int64 start_ns = 3;      // epoch ns, inclusive
+  int64 end_ns = 4;        // epoch ns, inclusive
+  int32 limit = 5;         // 0 = the endpoint ceiling
+  bool descending = 6;     // default ascending (chronological ingest)
+  string schema_version = 7;
+  string cursor = 8;       // resume a previous stream from Batch.cursor
+}
+
+message ChainRequest {
+  string underlying = 1;
+  string as_of = 2;        // YYYY-MM-DD, empty = vendor's today
+  int32 limit = 3;         // 0 = 250 (vendor ceiling)
+  string schema_version = 4;
+}
+
+message ContractsRequest {
+  string underlying = 1;
+  string as_of = 2;        // YYYY-MM-DD, empty = vendor's today
+  string expiry_from = 3;  // YYYY-MM-DD, optional
+  string expiry_to = 4;    // YYYY-MM-DD, optional
+  int32 limit = 5;         // 0 = 1000 (vendor ceiling)
+  string schema_version = 6;
+}
+
+message Batch {
+  bytes arrow_ipc = 1;
+  int64 rows = 2;
+  int64 page = 3;
+  string cursor = 4;        // opaque resume token; never the vendor next_url
+  string schema_version = 5;
+  int64 captured_at_ns = 6; // server clock at fetch time (chain snapshot rows)
+}
+
+// EquityWatch is the "should I pull a new chain?" signal: trade prints only.
+service EquityWatch {
+  rpc Watch (WatchRequest) returns (stream EquityTrade);
+}
+
+message WatchRequest {
+  repeated string symbols = 1;
+}
+
+message EquityTrade {
+  string symbol = 1;
+  int64 sip_timestamp_ns = 2;
+  int64 sequence_number = 3;
+  int32 price_bp = 4;
+  int32 size = 5;
+  int32 exchange_id = 6;
+  repeated int32 conditions = 7;
+  int32 tape = 8;
+}
+
+// Recorder is the snapshot writer. Control is RPC, not a broker subscription:
+// Start/Stop are commands with an immediate result, and Dagu can call them with
+// grpcurl. The recorder itself is a long-lived goroutine per underlying.
+service Recorder {
+  rpc Start (StartRequest) returns (Recording);
+  rpc Stop (StopRequest) returns (Recording);
+  rpc Status (StatusRequest) returns (StatusResponse);
+  rpc Once (OnceRequest) returns (OnceResult);
+}
+
+message StartRequest {
+  string underlying = 1;
+  int32 interval_seconds = 2;  // 0 = service default (600)
+  int64 end_ns = 3;            // 0 = run until Stop
+  string table = 4;            // optional qualified table override
+  ChainSource source = 5;      // LIVE (default) | REPLAY_VENDOR | REPLAY
+  int64 start_ns = 6;          // REPLAY: first window start (epoch ns)
+  int64 window_seconds = 7;    // REPLAY: window length; 0 = interval_seconds
+  bool pacer = 8;              // REPLAY: sleep one window between captures
+}
+
+message StopRequest {
+  string underlying = 1;
+}
+
+message StatusRequest {
+  string underlying = 1;       // empty = all recordings
+}
+
+message Recording {
+  string underlying = 1;
+  int32 interval_seconds = 2;
+  bool active = 3;
+  int64 started_at_ns = 4;
+  int64 last_snapshot_ns = 5;
+  int64 snapshots = 6;
+  int64 rows = 7;
+  string last_error = 8;
+  int64 end_ns = 9;
+  string table = 10;
+  string sink = 11;   // "amqp" | "trino" | "both"
+  ChainSource source = 12;
+  int64 next_window_ns = 13;   // REPLAY: start of the next window
+}
+
+message StatusResponse {
+  repeated Recording recordings = 1;
+}
+
+message OnceRequest {
+  string underlying = 1;
+  string table = 2;
+  ChainSource source = 3;
+  int64 start_ns = 4;          // REPLAY: window start (epoch ns)
+  int64 end_ns = 5;            // REPLAY: window end (epoch ns), exclusive
+}
+
+message OnceResult {
+  int64 snapshot_ts_ns = 1;
+  int64 rows = 2;
+  string table = 3;
+}

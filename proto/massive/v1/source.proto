@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package massive.v1;
+
+option go_package = "example/rpc/gen/massive/v1;massivev1";
+
+// ChainSource selects where a replay reads a chain from.
+//
+// REPLAY mode exists because the vendor REST API serves the CURRENT chain only:
+// a historical window cannot be re-fetched, so a deterministic integration test
+// re-reads the ticks already in the warehouse and assembles a synthetic chain
+// per window. The publish path (Arrow -> RabbitMQ -> consumers) is identical to
+// REPLAY_VENDOR, so what the test exercises is the real fan-out.
+enum ChainSource {
+  CHAIN_SOURCE_LIVE = 0;          // vendor REST /v3/snapshot/options (default)
+  CHAIN_SOURCE_REPLAY_VENDOR = 1; // PLAUSIBILITY ONLY: today's chain pretending to be historical
+  CHAIN_SOURCE_REPLAY = 2;        // warehouse ticks for the requested window (deterministic)
+}
